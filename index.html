@@ -151,6 +151,20 @@
 
   <!-- COMING SOON -->
   <section class="card p-5 mt-4">
+    <h2 class="font-bold">🔑 Kunci AI sendiri (opsional — atasi limit)</h2>
+    <p class="text-sm mt-1" style="color:#aab4c8">API gratis tanpa kunci ada batasnya (Pollinations 100 balasan/hari per IP, Puter mode tamu juga dibatasi). Tempel kunci gratis kamu sendiri di sini — tersimpan <b>cuma di browser kamu</b>, tidak dikirim ke mana-mana. Kalau ada kunci, riset pakai kunci itu dulu, baru mesin gratis.</p>
+    <label class="text-xs font-semibold block mt-3" style="color:#8b96ab">Groq API key — gratis di console.groq.com, limit harian besar</label>
+    <input id="groqKey" type="password" class="mt-1" placeholder="gsk_...">
+    <label class="text-xs font-semibold block mt-3" style="color:#8b96ab">Gemini API key — gratis di Google AI Studio (kunci yang sama dengan NekoChat juga bisa)</label>
+    <input id="geminiKey" type="password" class="mt-1" placeholder="AIza...">
+    <div class="mt-2">
+      <button id="btnSaveKeys" class="btn text-sm">Simpan kunci</button>
+      <span id="keysMsg" class="text-sm ml-2" style="color:#4ade80"></span>
+    </div>
+  </section>
+
+  <!-- COMING SOON -->
+  <section class="card p-5 mt-4">
     <h2 class="font-bold">Segera di v2</h2>
     <ul class="text-sm mt-2 space-y-1" style="color:#aab4c8">
       <li>🔥 <b style="color:#e6e9f0">Mode nempel</b> — pantau narasi yang lagi panas, agen siapkan token nempelnya, kamu oke-in baru launch.</li>
@@ -294,7 +308,44 @@ async function connectWC() {
 }
 
 // ---------- TASK RUNNERS ----------
+async function aiViaGroq(prompt, key) {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+    body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: prompt }], temperature: 0.3 }),
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) throw new Error("Groq HTTP " + res.status);
+  const d = await res.json();
+  const text = d.choices?.[0]?.message?.content || "";
+  if (!text.trim()) throw new Error("Groq jawab kosong");
+  return text.trim();
+}
+async function aiViaGemini(prompt, key) {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(key), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) throw new Error("Gemini HTTP " + res.status);
+  const d = await res.json();
+  const text = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+  if (!text.trim()) throw new Error("Gemini jawab kosong");
+  return text.trim();
+}
 async function aiResearch(prompt) {
+  const groqKey = (localStorage.getItem("nekoagent-groq-key") || "").trim();
+  const gemKey = (localStorage.getItem("nekoagent-gemini-key") || "").trim();
+  // 0) Kunci sendiri dulu — tanpa limit gratisan
+  if (groqKey) {
+    try { return { text: await aiViaGroq(prompt, groqKey), engine: "Groq (kunci sendiri)" }; }
+    catch (e) { log("Groq gagal (" + (e.message || e) + "), coba mesin berikut...", "warn"); }
+  }
+  if (gemKey) {
+    try { return { text: await aiViaGemini(prompt, gemKey), engine: "Gemini (kunci sendiri)" }; }
+    catch (e) { log("Gemini gagal (" + (e.message || e) + "), coba mesin berikut...", "warn"); }
+  }
   // 1) Puter.js — gratis, tanpa kunci (mesin yang sama dipakai NekoChat)
   try {
     if (window.puter && puter.ai && puter.ai.chat) {
@@ -491,6 +542,21 @@ document.querySelectorAll("[data-run]").forEach(btn => {
     if (kind === "kirim") runKirim();
   });
 });
+
+// Kunci AI sendiri — cuma tersimpan di localStorage browser ini
+(function initKeys() {
+  const g = localStorage.getItem("nekoagent-groq-key") || "";
+  const m = localStorage.getItem("nekoagent-gemini-key") || "";
+  if (g) $("#groqKey").value = g;
+  if (m) $("#geminiKey").value = m;
+  if (g || m) $("#keysMsg").textContent = "Kunci tersimpan di browser ini.";
+})();
+$("#btnSaveKeys").onclick = () => {
+  localStorage.setItem("nekoagent-groq-key", $("#groqKey").value.trim());
+  localStorage.setItem("nekoagent-gemini-key", $("#geminiKey").value.trim());
+  $("#keysMsg").textContent = "Tersimpan di browser ini. Riset berikutnya pakai kunci ini dulu.";
+  log("Kunci AI sendiri disimpan (hanya di browser ini).", "ok");
+};
 
 // Auto-restore: kalau wallet injected pernah terkonek, coba diam-diam
 if (window.ethereum) {
