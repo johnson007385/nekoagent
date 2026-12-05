@@ -101,8 +101,8 @@
       <div class="card p-4" id="task-riset">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <div class="font-bold">🔍 Riset token — harga, holder &amp; sentimen</div>
-            <p class="text-sm mt-1" style="color:#aab4c8">Task off-chain. Agen riset pakai AI gratis (Puter, cadangan Pollinations), hasilnya tampil di konsol. Tanpa wallet, tanpa gas.</p>
+            <div class="font-bold">🔍 Riset token — harga, volume, likuiditas &amp; sentimen</div>
+            <p class="text-sm mt-1" style="color:#aab4c8">Task off-chain. Agen tarik data live dari DexScreener, GeckoTerminal &amp; CoinGecko, lalu AI gratis menganalisisnya. Tanpa wallet, tanpa gas. Paling akurat kalau inputnya contract address.</p>
           </div>
           <span class="pill pill-open" data-status>OPEN</span>
         </div>
@@ -167,7 +167,7 @@
       <li>Pilih task, agen kerjain dan tampilkan langkahnya di konsol.</li>
       <li>Aksi on-chain cuma jalan setelah kamu tanda tangan di wallet. Agen tidak pernah bisa gerakin dana sendiri.</li>
     </ol>
-    <p class="text-xs mt-3" style="color:#7d8aa3">v1 prototipe belajar — semua jalan di browser kamu, tanpa server dan tanpa kunci API yang ditanam. Mesin AI: Puter (gratis, tanpa kunci), cadangan Pollinations (limit 100 balasan/hari per IP). RPC baca: publik BSC (bsc-dataseed / publicnode).</p>
+    <p class="text-xs mt-3" style="color:#7d8aa3">v1 prototipe belajar — semua jalan di browser kamu, tanpa server dan tanpa kunci API yang ditanam. Data pasar: DexScreener, GeckoTerminal, CoinGecko (gratis, tanpa kunci). Mesin AI: Puter (gratis, tanpa kunci), cadangan Pollinations (limit 100 balasan/hari per IP). RPC baca: publik BSC (bsc-dataseed / publicnode).</p>
   </section>
 
   <footer class="text-center text-xs mt-6 mb-2" style="color:#7d8aa3">NekoAgent v1 · dibuat dengan Muse · bukan saran keuangan</footer>
@@ -314,23 +314,89 @@ async function aiResearch(prompt) {
   return { text, engine: "Pollinations" };
 }
 
+async function fetchJson(url, timeoutMs = 20000) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+function isAddress(s) { return /^0x[0-9a-fA-F]{40}$/.test(s); }
+function fmtUsd(n) {
+  if (n === null || n === undefined || isNaN(n)) return "-";
+  if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + " M";
+  if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + " jt";
+  if (n >= 1e3) return "$" + (n / 1e3).toFixed(2) + " rb";
+  return "$" + Number(n).toFixed(2);
+}
+async function resolveToken(input) {
+  if (isAddress(input)) return { address: input, label: input };
+  const d = await fetchJson("https://api.dexscreener.com/latest/dex/search?q=" + encodeURIComponent(input));
+  const bsc = (d.pairs || []).filter(p => p.chainId === "bsc");
+  if (!bsc.length) throw new Error("tidak ketemu pair BSC-nya di DexScreener — coba pakai contract address");
+  const top = bsc.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
+  return { address: top.baseToken.address, label: `${top.baseToken.symbol} (${top.baseToken.name})` };
+}
+
 async function runRiset() {
   const q = $("#risetInput").value.trim() || "Bitcoin";
   setTaskStatus("riset", "RUNNING", "pill-run"); setStatus("● KERJA", "pill-run");
-  log(`Task riset: "${q}" — agen mulai riset...`);
-  await sleep(600);
-  log("Langkah 1/3: cari data harga & holder terbaru...");
+  log(`Task riset: "${q}" — agen mulai kerja...`);
+  let ca = null, label = q, market = {};
+  // Langkah 1: resolve token
   try {
-    const prompt = `Riset singkat token/koin ${q}: berapa harga terkininya (USD), bagaimana pergerakannya 24 jam terakhir, berapa kira-kira holder dan likuiditasnya kalau ada datanya, dan bagaimana sentimen pasarnya sekarang. Jawab ringkas Bahasa Indonesia, 5-8 kalimat, sebutkan kalau ada data yang tidak kamu ketahui.`;
+    const r = await resolveToken(q);
+    ca = r.address; label = r.label;
+    log(`Langkah 1/4: token ketemu — ${label}`, "ok");
+    log(`Contract: ${ca}`);
+  } catch (e) {
+    log(`Langkah 1/4: tidak bisa resolve token (${e.message}). Riset lanjut pakai AI saja.`, "warn");
+  }
+  // Langkah 2: tarik data live dari 3 sumber
+  if (ca) {
+    log("Langkah 2/4: tarik data live dari DexScreener, GeckoTerminal & CoinGecko...");
+    const [ds, gt, cg] = await Promise.allSettled([
+      fetchJson(`https://api.dexscreener.com/latest/dex/tokens/${ca}`),
+      fetchJson(`https://api.geckoterminal.com/api/v2/networks/bsc/tokens/${ca}`),
+      fetchJson(`https://api.coingecko.com/api/v3/coins/bsc/contract/${ca}`),
+    ]);
+    if (ds.status === "fulfilled") {
+      const pairs = (ds.value.pairs || []).filter(p => p.chainId === "bsc")
+        .sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0));
+      if (pairs.length) {
+        const p = pairs[0];
+        market.dex = { price: +p.priceUsd || null, ch24: p.priceChange?.h24 ?? null, vol24: p.volume?.h24 ?? null, liq: p.liquidity?.usd ?? null, fdv: p.fdv ?? null, mcap: p.marketCap ?? null, buys: p.txns?.h24?.buys ?? null, sells: p.txns?.h24?.sells ?? null, dex: p.dexId, url: p.url };
+        log(`DexScreener ✓ — harga $${market.dex.price} · chg 24j ${market.dex.ch24 ?? "-"}% · vol 24j ${fmtUsd(market.dex.vol24)} · likuiditas ${fmtUsd(market.dex.liq)} · FDV ${fmtUsd(market.dex.fdv)} · beli/jual 24j ${market.dex.buys ?? "-"}/${market.dex.sells ?? "-"} (${market.dex.dex})`, "ok");
+      } else log("DexScreener: tidak ada pair BSC.", "warn");
+    } else log("DexScreener ✗ — " + (ds.reason?.message || ds.reason), "warn");
+    if (gt.status === "fulfilled" && gt.value.data) {
+      const a = gt.value.data.attributes;
+      market.gt = { price: +a.price_usd || null, fdv: +a.fdv_usd || null, vol24: +(a.volume_usd?.h24) || null, reserve: +a.total_reserve_in_usd || null };
+      log(`GeckoTerminal ✓ — harga $${market.gt.price} · vol 24j ${fmtUsd(market.gt.vol24)} · FDV ${fmtUsd(market.gt.fdv)}`, "ok");
+    } else log("GeckoTerminal ✗ — " + (gt.reason?.message || gt.reason), "warn");
+    if (cg.status === "fulfilled" && cg.value.market_data) {
+      const m = cg.value.market_data;
+      market.cg = { name: cg.value.name, price: m.current_price?.usd ?? null, mcap: m.market_cap?.usd ?? null, vol24: m.total_volume?.usd ?? null, ch24: m.price_change_percentage_24h ?? null };
+      log(`CoinGecko ✓ — ${market.cg.name} · harga $${market.cg.price} · mcap ${fmtUsd(market.cg.mcap)} · vol 24j ${fmtUsd(market.cg.vol24)} · chg 24j ${market.cg.ch24 != null ? market.cg.ch24.toFixed(1) + "%" : "-"}`, "ok");
+    } else log("CoinGecko ✗ — token tidak terdaftar / limit tercapai.", "warn");
+    log("—— Data pasar ——", "ok");
+    const d = market.dex || market.gt || market.cg || {};
+    log(`Harga: $${d.price ?? "-"} · Perubahan 24j: ${d.ch24 ?? "-"}% · Volume 24j: ${fmtUsd(d.vol24)} · Likuiditas: ${fmtUsd(market.dex?.liq)} · FDV: ${fmtUsd(d.fdv || market.cg?.mcap)}`);
+    if (market.dex?.url) log(`Pair: ${market.dex.url}`);
+  }
+  // Langkah 3: AI analisis berdasarkan data nyata
+  log("Langkah 3/4: AI menganalisis data...");
+  try {
+    const dataStr = ca ? JSON.stringify(market) : "tidak ada data pasar (token tidak ter-resolve)";
+    const prompt = `Kamu analis kripto. Data pasar token ${label} (${ca || "tanpa contract address"}): ${dataStr}. Buat analisis singkat Bahasa Indonesia (6-10 kalimat): 1) kondisi harga/volume/likuiditas saat ini, 2) apakah token ini terlihat aktif atau sepi, 3) sinyal waspada apa yang terlihat dari datanya (misal likuiditas tipis, volume nol, holder tidak diketahui), 4) kesimpulan satu kalimat: menarik / biasa saja / waspada. Jujur soal data yang tidak ada — jangan karang angka. Kalau tidak ada data pasar sama sekali, bilang terus terang dan analisis dari pengetahuan umum saja.`;
     const { text, engine } = await aiResearch(prompt);
-    log(`Langkah 2/3: AI selesai riset (mesin: ${engine}). Langkah 3/3: susun jawaban...`, "ok");
+    log(`Langkah 4/4: analisis selesai (mesin: ${engine}).`, "ok");
     await sleep(400);
-    log("—— Hasil riset ——", "ok");
+    log("—— Analisis agen ——", "ok");
     text.split("\n").forEach(line => { if (line.trim()) log(line.trim().replace(/</g, "&lt;")); });
-    log("—— Akhir hasil ——", "ok");
+    log("—— Akhir analisis ——", "ok");
+    log("Catatan: ini riset otomatis, bukan saran keuangan. Cek 4 hal sebelum beli: kunci likuiditas, LP burn/lock, renounced ownership, dan porsi supply tim.", "warn");
     setTaskStatus("riset", "DONE", "pill-done");
   } catch (e) {
-    log("Riset gagal: kedua mesin AI gratis tidak merespons (" + (e.message || e) + "). Coba lagi sebentar lagi.", "err");
+    log("Analisis AI gagal: kedua mesin AI gratis tidak merespons (" + (e.message || e) + "). Data pasar di atas tetap bisa dibaca. Coba lagi sebentar lagi.", "err");
     setTaskStatus("riset", "OPEN", "pill-open");
   }
   setStatus("● SIAP", "pill-open");
