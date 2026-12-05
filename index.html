@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NekoAgent — Agen AI yang Kelarin Task di BSC</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<style>
+  body { background:#0b0e14; color:#e6e9f0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .card { background:#12161f; border:1px solid #232a38; border-radius:16px; }
+  .btn { background:#f0b90b; color:#111; font-weight:700; border-radius:12px; padding:10px 18px; }
+  .btn:hover { background:#f8c832; }
+  .btn-ghost { background:#1c2331; color:#e6e9f0; border:1px solid #2c3547; border-radius:12px; padding:10px 18px; font-weight:600; }
+  .btn-ghost:hover { background:#232c3d; }
+  .btn:disabled, .btn-ghost:disabled { opacity:.45; cursor:not-allowed; }
+  input, textarea { background:#0b0e14; border:1px solid #2c3547; border-radius:10px; padding:10px 12px; width:100%; color:#e6e9f0; outline:none; }
+  input:focus, textarea:focus { border-color:#f0b90b; }
+  .log { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; line-height:1.7; }
+  .log .t { color:#7d8aa3; }
+  .log .ok { color:#4ade80; }
+  .log .warn { color:#fbbf24; }
+  .log .err { color:#f87171; }
+  .pill { font-size:11px; padding:3px 9px; border-radius:999px; font-weight:700; }
+  .pill-open { background:#1e3a2f; color:#4ade80; }
+  .pill-run { background:#3a2f14; color:#fbbf24; }
+  .pill-done { background:#1d2f45; color:#60a5fa; }
+  .spinner { width:14px; height:14px; border:2px solid #f0b90b33; border-top-color:#f0b90b; border-radius:50%; animation:spin 0.8s linear infinite; display:inline-block; vertical-align:-2px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="max-w-3xl mx-auto px-4 py-6">
+
+  <!-- HEADER -->
+  <header class="flex items-center justify-between gap-3 flex-wrap">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl flex items-center justify-center text-2xl" style="background:#f0b90b">🐱</div>
+      <div>
+        <div class="font-extrabold text-xl leading-tight">NekoAgent</div>
+        <div class="text-xs" style="color:#8b96ab">Agen AI yang kelarin task di BSC · v1 prototipe</div>
+      </div>
+    </div>
+    <div id="walletBox" class="flex items-center gap-2">
+      <button id="btnConnect" class="btn text-sm">🔗 Konek Wallet</button>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <section class="card p-5 mt-6">
+    <h1 class="text-2xl font-extrabold leading-snug">Kasih task. Agen yang kerjain.<br>Kamu yang setujuin.</h1>
+    <p class="text-sm mt-2" style="color:#aab4c8">NekoAgent itu agen AI buat chain BSC — model Binance Agent ID. Konek wallet kamu sendiri, pilih task, agen eksekusi, dan semua aksi on-chain cuma jalan kalau kamu tanda tangan di wallet. Agen nggak pernah pegang private key kamu.</p>
+    <div class="flex gap-4 mt-4 text-center">
+      <div><div class="font-extrabold text-lg" id="statTasks">4</div><div class="text-xs" style="color:#8b96ab">Task demo</div></div>
+      <div><div class="font-extrabold text-lg">BSC</div><div class="text-xs" style="color:#8b96ab">Chain 56</div></div>
+      <div><div class="font-extrabold text-lg">Rp 0</div><div class="text-xs" style="color:#8b96ab">Biaya agen*</div></div>
+    </div>
+    <p class="text-xs mt-3" style="color:#7d8aa3">*Gratis di luar gas blockchain yang kamu bayar sendiri saat tanda tangan transaksi.</p>
+  </section>
+
+  <!-- CONNECT PANEL -->
+  <section id="connectPanel" class="card p-5 mt-4 hidden">
+    <h2 class="font-bold">Konek Wallet</h2>
+    <p class="text-sm mt-1" style="color:#aab4c8">Dua cara. Kalau buka situs ini dari browser di dalam Bitget Wallet / MetaMask, pakai Browser Wallet — sekali tap langsung nyambung. Kalau dari browser biasa, pakai WalletConnect: scan QR dari HP.</p>
+    <div class="flex gap-2 mt-3 flex-wrap">
+      <button id="btnInjected" class="btn text-sm">Browser Wallet</button>
+      <button id="btnWC" class="btn-ghost text-sm">WalletConnect (QR)</button>
+    </div>
+    <div id="wcBox" class="mt-4 hidden">
+      <label class="text-xs font-semibold" style="color:#8b96ab">WalletConnect Project ID (gratis, daftar di cloud.walletconnect.com — ditempel kamu sendiri, tidak dikirim ke mana-mana)</label>
+      <input id="wcProjectId" class="mt-1" placeholder="contoh: abc123...">
+      <button id="btnWCGo" class="btn-ghost text-sm mt-2">Buat QR Konek</button>
+      <div id="wcQr" class="mt-3 hidden">
+        <canvas id="wcQrCanvas" class="bg-white rounded-xl p-2"></canvas>
+        <div class="flex gap-2 mt-2 flex-wrap">
+          <button id="btnCopyUri" class="btn-ghost text-sm">Salin Link WalletConnect</button>
+          <span class="text-xs self-center" style="color:#8b96ab">Scan dari Bitget Wallet / wallet lain · link kedaluwarsa ±5 menit</span>
+        </div>
+      </div>
+    </div>
+    <div id="connectMsg" class="text-sm mt-3"></div>
+  </section>
+
+  <!-- AGENT CONSOLE -->
+  <section class="card p-5 mt-4">
+    <div class="flex items-center justify-between">
+      <h2 class="font-bold">Konsol Agen</h2>
+      <span class="pill pill-open" id="agentStatus">● SIAP</span>
+    </div>
+    <div id="agentLog" class="log mt-3 p-3 rounded-xl" style="background:#0b0e14; min-height:120px; max-height:280px; overflow-y:auto;">
+      <div><span class="t">[siap]</span> Agen standby. Konek wallet dulu, lalu pilih task di bawah.</div>
+    </div>
+  </section>
+
+  <!-- TASK BOARD -->
+  <section class="mt-4">
+    <h2 class="font-bold text-lg px-1">Daftar Task</h2>
+    <div class="grid gap-3 mt-2">
+
+      <div class="card p-4" id="task-riset">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold">🔍 Riset token — harga, holder &amp; sentimen</div>
+            <p class="text-sm mt-1" style="color:#aab4c8">Task off-chain. Agen riset pakai AI gratis (Pollinations), hasilnya tampil di konsol. Tanpa wallet, tanpa gas.</p>
+          </div>
+          <span class="pill pill-open" data-status>OPEN</span>
+        </div>
+        <input id="risetInput" class="mt-3" placeholder="Nama / ticker / contract address token, contoh: BTC, atau 0x..." value="Bitcoin">
+        <button class="btn text-sm mt-2" data-run="riset">▶ Jalankan Task</button>
+      </div>
+
+      <div class="card p-4" id="task-saldo">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold">💰 Cek saldo wallet (BNB + token)</div>
+            <p class="text-sm mt-1" style="color:#aab4c8">Task baca on-chain. Agen baca saldo dari RPC publik BSC. Tanpa wallet, tanpa gas.</p>
+          </div>
+          <span class="pill pill-open" data-status>OPEN</span>
+        </div>
+        <input id="saldoInput" class="mt-3" placeholder="Alamat wallet 0x... (kosong = wallet yang terkonek)">
+        <button class="btn text-sm mt-2" data-run="saldo">▶ Jalankan Task</button>
+      </div>
+
+      <div class="card p-4" id="task-sign">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold">✍️ Bukti kepemilikan wallet (sign message)</div>
+            <p class="text-sm mt-1" style="color:#aab4c8">Task wallet. Agen minta kamu tanda tangan satu pesan di wallet — gratis, tanpa gas — lalu agen verifikasi tanda tangannya. Butuh wallet terkonek.</p>
+          </div>
+          <span class="pill pill-open" data-status>OPEN</span>
+        </div>
+        <button class="btn text-sm mt-2" data-run="sign">▶ Jalankan Task</button>
+      </div>
+
+      <div class="card p-4" id="task-kirim">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold">📤 Kirim BNB (transaksi beneran)</div>
+            <p class="text-sm mt-1" style="color:#aab4c8">Task on-chain tulis. Agen siapkan transaksinya, kamu yang setujui &amp; tanda tangan di wallet. <b class="warn" style="color:#fbbf24">Ini transaksi beneran — BNB pindah + gas kepotong.</b></p>
+          </div>
+          <span class="pill pill-open" data-status>OPEN</span>
+        </div>
+        <input id="kirimTo" class="mt-3" placeholder="Alamat tujuan 0x...">
+        <input id="kirimAmount" class="mt-2" placeholder="Jumlah BNB, contoh: 0.0001" value="0.0001">
+        <button class="btn text-sm mt-2" data-run="kirim">▶ Jalankan Task</button>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- COMING SOON -->
+  <section class="card p-5 mt-4">
+    <h2 class="font-bold">Segera di v2</h2>
+    <ul class="text-sm mt-2 space-y-1" style="color:#aab4c8">
+      <li>🔥 <b style="color:#e6e9f0">Mode nempel</b> — pantau narasi yang lagi panas, agen siapkan token nempelnya, kamu oke-in baru launch.</li>
+      <li>🧾 <b style="color:#e6e9f0">Riwayat task</b> — semua task yang sudah dikerjakan tersimpan.</li>
+      <li>💸 <b style="color:#e6e9f0">Pembayaran task</b> — task berbayar dengan escrow.</li>
+    </ul>
+  </section>
+
+  <!-- HOW IT WORKS -->
+  <section class="card p-5 mt-4">
+    <h2 class="font-bold">Cara kerja</h2>
+    <ol class="text-sm mt-2 space-y-1 list-decimal list-inside" style="color:#aab4c8">
+      <li>Konek wallet kamu sendiri (Bitget / MetaMask / WalletConnect).</li>
+      <li>Pilih task, agen kerjain dan tampilkan langkahnya di konsol.</li>
+      <li>Aksi on-chain cuma jalan setelah kamu tanda tangan di wallet. Agen tidak pernah bisa gerakin dana sendiri.</li>
+    </ol>
+    <p class="text-xs mt-3" style="color:#7d8aa3">v1 prototipe belajar — semua jalan di browser kamu, tanpa server dan tanpa kunci API yang ditanam. Mesin AI: Pollinations (gratis, tanpa kunci). RPC baca: publik BSC (bsc-dataseed / publicnode).</p>
+  </section>
+
+  <footer class="text-center text-xs mt-6 mb-2" style="color:#7d8aa3">NekoAgent v1 · dibuat dengan Muse · bukan saran keuangan</footer>
+</div>
+
+<script type="module">
+import { ethers } from "https://cdn.jsdelivr.net/npm/ethers@6.13.2/+esm";
+import UniversalProvider from "https://cdn.jsdelivr.net/npm/@walletconnect/universal-provider@2.18.0/+esm";
+
+const BSC_CHAIN_ID = 56;
+const RPCS = ["https://bsc-dataseed.binance.org", "https://bsc-rpc.publicnode.com"];
+let provider = null;       // ethers provider (BrowserProvider or JsonRpcProvider)
+let signer = null;
+let account = null;
+let wcProvider = null;
+let wcUri = "";
+
+const $ = (s) => document.querySelector(s);
+const logBox = $("#agentLog");
+function log(msg, cls="") {
+  const d = document.createElement("div");
+  const time = new Date().toLocaleTimeString("id-ID", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  d.innerHTML = `<span class="t">[${time}]</span> <span class="${cls}">${msg}</span>`;
+  logBox.appendChild(d);
+  logBox.scrollTop = logBox.scrollHeight;
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function setStatus(text, cls) { const el = $("#agentStatus"); el.textContent = text; el.className = "pill " + cls; }
+function setTaskStatus(id, text, cls) { const el = document.querySelector(`#task-${id} [data-status]`); if (el) { el.textContent = text; el.className = "pill " + cls; } }
+function shortAddr(a) { return a ? a.slice(0,6) + "..." + a.slice(-4) : ""; }
+
+async function getReadProvider() {
+  for (const url of RPCS) {
+    try {
+      const p = new ethers.JsonRpcProvider(url);
+      await p.getBlockNumber();
+      return p;
+    } catch (e) { /* coba RPC berikut */ }
+  }
+  throw new Error("RPC publik BSC tidak bisa dijangkau");
+}
+
+function renderWallet() {
+  const box = $("#walletBox");
+  if (account) {
+    box.innerHTML = `<span class="text-sm font-bold px-3 py-2 rounded-xl" style="background:#1c2331">${shortAddr(account)}</span>
+      <span class="text-xs px-2 py-1 rounded-full" style="background:#1e3a2f;color:#4ade80">BSC</span>
+      <button id="btnDisconnect" class="btn-ghost text-sm">Putus</button>`;
+    $("#btnDisconnect").onclick = disconnect;
+    $("#connectPanel").classList.add("hidden");
+  } else {
+    box.innerHTML = `<button id="btnConnect" class="btn text-sm">🔗 Konek Wallet</button>`;
+    $("#btnConnect").onclick = () => { $("#connectPanel").classList.remove("hidden"); $("#connectPanel").scrollIntoView({behavior:"smooth", block:"center"}); };
+  }
+}
+
+async function disconnect() {
+  try { if (wcProvider) await wcProvider.disconnect(); } catch (e) {}
+  provider = null; signer = null; account = null; wcProvider = null;
+  log("Wallet diputus.", "warn");
+  renderWallet();
+}
+
+async function connectInjected() {
+  const msg = $("#connectMsg");
+  if (!window.ethereum) { msg.innerHTML = `<span style="color:#f87171">Tidak ada wallet di browser ini. Buka situs dari dalam aplikasi Bitget Wallet / MetaMask, atau pakai WalletConnect (QR).</span>`; return; }
+  try {
+    msg.textContent = "Meminta koneksi ke wallet...";
+    provider = new ethers.BrowserProvider(window.ethereum);
+    const accounts = await provider.send("eth_requestAccounts", []);
+    account = accounts[0];
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== BSC_CHAIN_ID) {
+      try {
+        await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x38" }] });
+      } catch (e) {
+        msg.innerHTML = `<span style="color:#fbbf24">Wallet terkonek tapi chain bukan BSC. Pindah ke BNB Smart Chain di wallet, lalu konek ulang.</span>`;
+        account = null; renderWallet(); return;
+      }
+    }
+    signer = await provider.getSigner();
+    msg.innerHTML = `<span style="color:#4ade80">Terkonek: ${shortAddr(account)}</span>`;
+    log(`Wallet terkonek: ${account}`, "ok");
+    renderWallet();
+  } catch (e) {
+    msg.innerHTML = `<span style="color:#f87171">Gagal konek: ${e.message || e}</span>`;
+  }
+}
+
+async function connectWC() {
+  const pid = $("#wcProjectId").value.trim();
+  const msg = $("#connectMsg");
+  if (!pid) { msg.innerHTML = `<span style="color:#fbbf24">Tempel dulu WalletConnect Project ID kamu (gratis di cloud.walletconnect.com).</span>`; return; }
+  localStorage.setItem("nekoagent-wc-pid", pid);
+  try {
+    msg.textContent = "Menyiapkan WalletConnect...";
+    wcProvider = await UniversalProvider.init({
+      projectId: pid,
+      metadata: { name: "NekoAgent", description: "Agen AI yang kelarin task di BSC", url: location.href, icons: [] },
+    });
+    const { uri, approval } = await wcProvider.connect({
+      namespaces: { eip155: { methods: ["eth_sendTransaction", "personal_sign", "eth_signTypedData", "eth_sign"], chains: ["eip155:56"], events: ["chainChanged", "accountsChanged"] } },
+    });
+    if (uri) {
+      wcUri = uri;
+      $("#wcQr").classList.remove("hidden");
+      QRCode.toCanvas($("#wcQrCanvas"), uri, { width: 200, margin: 1 }, (err) => { if (err) msg.textContent = "Gagal bikin QR: " + err; });
+      msg.innerHTML = `QR siap — scan dari wallet di HP. Menunggu koneksi... <span class="spinner"></span>`;
+      log("QR WalletConnect dibuat, menunggu scan dari HP...");
+    }
+    const session = await approval();
+    const accounts = Object.values(session.namespaces)[0]?.accounts || [];
+    const addr = accounts[0]?.split(":")[2];
+    if (!addr) throw new Error("Tidak ada akun dari sesi WalletConnect");
+    account = addr;
+    provider = new ethers.BrowserProvider(wcProvider);
+    signer = await provider.getSigner();
+    msg.innerHTML = `<span style="color:#4ade80">Terkonek via WalletConnect: ${shortAddr(account)}</span>`;
+    log(`Wallet terkonek via WalletConnect: ${account}`, "ok");
+    renderWallet();
+  } catch (e) {
+    msg.innerHTML = `<span style="color:#f87171">Gagal: ${e.message || e}</span>`;
+  }
+}
+
+// ---------- TASK RUNNERS ----------
+async function runRiset() {
+  const q = $("#risetInput").value.trim() || "Bitcoin";
+  setTaskStatus("riset", "RUNNING", "pill-run"); setStatus("● KERJA", "pill-run");
+  log(`Task riset: "${q}" — agen mulai riset...`);
+  await sleep(600);
+  log("Langkah 1/3: cari data harga & holder terbaru...");
+  try {
+    const prompt = `Riset singkat token/koin ${q}: berapa harga terkininya (USD), bagaimana pergerakannya 24 jam terakhir, berapa kira-kira holder dan likuiditasnya kalau ada datanya, dan bagaimana sentimen pasarnya sekarang. Jawab ringkas Bahasa Indonesia, 5-8 kalimat, sebutkan kalau ada data yang tidak kamu ketahui.`;
+    const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=openai", { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const text = (await res.text()).trim();
+    log("Langkah 2/3: AI selesai riset. Langkah 3/3: susun jawaban...", "ok");
+    await sleep(400);
+    log("—— Hasil riset ——", "ok");
+    text.split("\n").forEach(line => { if (line.trim()) log(line.trim().replace(/</g, "&lt;")); });
+    log("—— Akhir hasil ——", "ok");
+    setTaskStatus("riset", "DONE", "pill-done");
+  } catch (e) {
+    log("Riset gagal: mesin AI gratis lagi sibuk / tidak terjangkau (" + (e.message || e) + "). Coba lagi sebentar lagi.", "err");
+    setTaskStatus("riset", "OPEN", "pill-open");
+  }
+  setStatus("● SIAP", "pill-open");
+}
+
+async function runSaldo() {
+  const input = $("#saldoInput").value.trim();
+  const addr = input || account;
+  setTaskStatus("saldo", "RUNNING", "pill-run"); setStatus("● KERJA", "pill-run");
+  if (!addr || !ethers.isAddress(addr)) { log("Alamat tidak valid. Isi alamat wallet 0x... atau konek wallet dulu.", "err"); setTaskStatus("saldo", "OPEN", "pill-open"); setStatus("● SIAP", "pill-open"); return; }
+  log(`Task cek saldo: ${shortAddr(addr)} — baca dari RPC BSC...`);
+  try {
+    const rp = await getReadProvider();
+    const bnb = await rp.getBalance(addr);
+    log(`Saldo BNB: <b>${ethers.formatEther(bnb)} BNB</b>`, "ok");
+    // USDT (BSC) sebagai contoh token
+    const USDT = "0x55d398326f99059fF775485246999027B319FEE2";
+    const erc20 = new ethers.Contract(USDT, ["function balanceOf(address) view returns (uint256)", "function decimals() view returns (uint8)"], rp);
+    try {
+      const [bal, dec] = await Promise.all([erc20.balanceOf(addr), erc20.decimals()]);
+      log(`Saldo USDT (BSC): <b>${ethers.formatUnits(bal, dec)} USDT</b>`, "ok");
+    } catch (e) { log("Saldo USDT tidak bisa dibaca (kontrak tidak merespons).", "warn"); }
+    setTaskStatus("saldo", "DONE", "pill-done");
+  } catch (e) {
+    log("Cek saldo gagal: " + (e.message || e), "err");
+    setTaskStatus("saldo", "OPEN", "pill-open");
+  }
+  setStatus("● SIAP", "pill-open");
+}
+
+async function runSign() {
+  setTaskStatus("sign", "RUNNING", "pill-run"); setStatus("● KERJA", "pill-run");
+  if (!signer || !account) { log("Task ini butuh wallet terkonek. Konek wallet dulu di atas.", "err"); setTaskStatus("sign", "OPEN", "pill-open"); setStatus("● SIAP", "pill-open"); return; }
+  const message = `NekoAgent — bukti kepemilikan wallet\nAlamat: ${account}\nWaktu: ${new Date().toISOString()}\nPesan ini gratis, bukan transaksi, tidak memindahkan dana.`;
+  log("Meminta tanda tangan di wallet — cek HP / popup wallet kamu...");
+  try {
+    const sig = await signer.signMessage(message);
+    log("Tanda tangan diterima. Memverifikasi...", "ok");
+    const recovered = ethers.verifyMessage(message, sig);
+    if (recovered.toLowerCase() === account.toLowerCase()) {
+      log(`<b>Terverifikasi ✓</b> — alamat penanda tangan cocok: ${shortAddr(recovered)}`, "ok");
+      log(`Signature: ${sig.slice(0, 20)}...${sig.slice(-8)}`);
+      setTaskStatus("sign", "DONE", "pill-done");
+    } else {
+      log(`Verifikasi GAGAL — penanda tangan ${shortAddr(recovered)} bukan ${shortAddr(account)}.`, "err");
+      setTaskStatus("sign", "OPEN", "pill-open");
+    }
+  } catch (e) {
+    log("Tanda tangan dibatalkan / gagal: " + (e.message || e), "err");
+    setTaskStatus("sign", "OPEN", "pill-open");
+  }
+  setStatus("● SIAP", "pill-open");
+}
+
+async function runKirim() {
+  setTaskStatus("kirim", "RUNNING", "pill-run"); setStatus("● KERJA", "pill-run");
+  if (!signer || !account) { log("Task ini butuh wallet terkonek. Konek wallet dulu di atas.", "err"); setTaskStatus("kirim", "OPEN", "pill-open"); setStatus("● SIAP", "pill-open"); return; }
+  const to = $("#kirimTo").value.trim();
+  const amount = $("#kirimAmount").value.trim();
+  if (!ethers.isAddress(to)) { log("Alamat tujuan tidak valid.", "err"); setTaskStatus("kirim", "OPEN", "pill-open"); setStatus("● SIAP", "pill-open"); return; }
+  let value;
+  try { value = ethers.parseEther(amount); if (value <= 0n) throw new Error("nol"); }
+  catch (e) { log("Jumlah BNB tidak valid.", "err"); setTaskStatus("kirim", "OPEN", "pill-open"); setStatus("● SIAP", "pill-open"); return; }
+  log(`Siapkan transaksi: kirim <b>${amount} BNB</b> dari ${shortAddr(account)} ke ${shortAddr(to)}. Menunggu persetujuan kamu di wallet...`, "warn");
+  try {
+    const tx = await signer.sendTransaction({ to, value });
+    log(`Transaksi dikirim! Hash: <b>${tx.hash}</b> — menunggu konfirmasi...`, "ok");
+    const receipt = await tx.wait();
+    log(`<b>Berhasil ✓</b> — masuk blok ${receipt.blockNumber}, gas dipakai ${receipt.gasUsed.toString()}.`, "ok");
+    log(`Cek di explorer: https://bscscan.com/tx/${tx.hash}`);
+    setTaskStatus("kirim", "DONE", "pill-done");
+  } catch (e) {
+    log("Transaksi dibatalkan / gagal: " + (e.message || e), "err");
+    setTaskStatus("kirim", "OPEN", "pill-open");
+  }
+  setStatus("● SIAP", "pill-open");
+}
+
+// ---------- WIRING ----------
+$("#btnConnect").onclick = () => { $("#connectPanel").classList.remove("hidden"); $("#connectPanel").scrollIntoView({behavior:"smooth", block:"center"}); };
+$("#btnInjected").onclick = connectInjected;
+$("#btnWC").onclick = () => { $("#wcBox").classList.remove("hidden"); const saved = localStorage.getItem("nekoagent-wc-pid"); if (saved) $("#wcProjectId").value = saved; };
+$("#btnWCGo").onclick = connectWC;
+$("#btnCopyUri").onclick = async () => { try { await navigator.clipboard.writeText(wcUri); log("Link WalletConnect disalin.", "ok"); } catch (e) { log("Gagal menyalin link.", "err"); } };
+
+document.querySelectorAll("[data-run]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const kind = btn.dataset.run;
+    if (kind === "riset") runRiset();
+    if (kind === "saldo") runSaldo();
+    if (kind === "sign") runSign();
+    if (kind === "kirim") runKirim();
+  });
+});
+
+// Auto-restore: kalau wallet injected pernah terkonek, coba diam-diam
+if (window.ethereum) {
+  window.ethereum.request({ method: "eth_accounts" }).then(async (accs) => {
+    if (accs && accs[0]) {
+      try {
+        provider = new ethers.BrowserProvider(window.ethereum);
+        const net = await provider.getNetwork();
+        if (Number(net.chainId) === BSC_CHAIN_ID) { account = accs[0]; signer = await provider.getSigner(); log(`Wallet pulih otomatis: ${shortAddr(account)}`, "ok"); renderWallet(); }
+      } catch (e) { /* abaikan, user konek manual */ }
+    }
+  }).catch(() => {});
+}
+renderWallet();
+</script>
+</body>
+</html>
