@@ -6,6 +6,7 @@
 <title>NekoAgent — Agen AI yang Kelarin Task di BSC</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script src="https://js.puter.com/v2/"></script>
 <style>
   body { background:#0b0e14; color:#e6e9f0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
   .card { background:#12161f; border:1px solid #232a38; border-radius:16px; }
@@ -101,7 +102,7 @@
         <div class="flex items-start justify-between gap-2">
           <div>
             <div class="font-bold">🔍 Riset token — harga, holder &amp; sentimen</div>
-            <p class="text-sm mt-1" style="color:#aab4c8">Task off-chain. Agen riset pakai AI gratis (Pollinations), hasilnya tampil di konsol. Tanpa wallet, tanpa gas.</p>
+            <p class="text-sm mt-1" style="color:#aab4c8">Task off-chain. Agen riset pakai AI gratis (Puter, cadangan Pollinations), hasilnya tampil di konsol. Tanpa wallet, tanpa gas.</p>
           </div>
           <span class="pill pill-open" data-status>OPEN</span>
         </div>
@@ -166,7 +167,7 @@
       <li>Pilih task, agen kerjain dan tampilkan langkahnya di konsol.</li>
       <li>Aksi on-chain cuma jalan setelah kamu tanda tangan di wallet. Agen tidak pernah bisa gerakin dana sendiri.</li>
     </ol>
-    <p class="text-xs mt-3" style="color:#7d8aa3">v1 prototipe belajar — semua jalan di browser kamu, tanpa server dan tanpa kunci API yang ditanam. Mesin AI: Pollinations (gratis, tanpa kunci). RPC baca: publik BSC (bsc-dataseed / publicnode).</p>
+    <p class="text-xs mt-3" style="color:#7d8aa3">v1 prototipe belajar — semua jalan di browser kamu, tanpa server dan tanpa kunci API yang ditanam. Mesin AI: Puter (gratis, tanpa kunci), cadangan Pollinations (limit 100 balasan/hari per IP). RPC baca: publik BSC (bsc-dataseed / publicnode).</p>
   </section>
 
   <footer class="text-center text-xs mt-6 mb-2" style="color:#7d8aa3">NekoAgent v1 · dibuat dengan Muse · bukan saran keuangan</footer>
@@ -293,6 +294,26 @@ async function connectWC() {
 }
 
 // ---------- TASK RUNNERS ----------
+async function aiResearch(prompt) {
+  // 1) Puter.js — gratis, tanpa kunci (mesin yang sama dipakai NekoChat)
+  try {
+    if (window.puter && puter.ai && puter.ai.chat) {
+      const res = await Promise.race([
+        puter.ai.chat(prompt, { model: "openai/gpt-4o-mini" }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout Puter")), 60000)),
+      ]);
+      const text = typeof res === "string" ? res : (res && res.message && res.message.content) || (res && res.text) || "";
+      if (text && text.trim()) return { text: text.trim(), engine: "Puter (GPT-4o-mini)" };
+    }
+  } catch (e) { /* jatuh ke cadangan */ }
+  // 2) Pollinations — gratis, tanpa kunci (limit 100 balasan/hari per IP, reset 07:00 WIB)
+  const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=openai", { signal: AbortSignal.timeout(60000) });
+  if (!res.ok) throw new Error("Pollinations HTTP " + res.status);
+  const text = (await res.text()).trim();
+  if (!text) throw new Error("Pollinations jawab kosong");
+  return { text, engine: "Pollinations" };
+}
+
 async function runRiset() {
   const q = $("#risetInput").value.trim() || "Bitcoin";
   setTaskStatus("riset", "RUNNING", "pill-run"); setStatus("● KERJA", "pill-run");
@@ -301,17 +322,15 @@ async function runRiset() {
   log("Langkah 1/3: cari data harga & holder terbaru...");
   try {
     const prompt = `Riset singkat token/koin ${q}: berapa harga terkininya (USD), bagaimana pergerakannya 24 jam terakhir, berapa kira-kira holder dan likuiditasnya kalau ada datanya, dan bagaimana sentimen pasarnya sekarang. Jawab ringkas Bahasa Indonesia, 5-8 kalimat, sebutkan kalau ada data yang tidak kamu ketahui.`;
-    const res = await fetch("https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=openai", { signal: AbortSignal.timeout(60000) });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const text = (await res.text()).trim();
-    log("Langkah 2/3: AI selesai riset. Langkah 3/3: susun jawaban...", "ok");
+    const { text, engine } = await aiResearch(prompt);
+    log(`Langkah 2/3: AI selesai riset (mesin: ${engine}). Langkah 3/3: susun jawaban...`, "ok");
     await sleep(400);
     log("—— Hasil riset ——", "ok");
     text.split("\n").forEach(line => { if (line.trim()) log(line.trim().replace(/</g, "&lt;")); });
     log("—— Akhir hasil ——", "ok");
     setTaskStatus("riset", "DONE", "pill-done");
   } catch (e) {
-    log("Riset gagal: mesin AI gratis lagi sibuk / tidak terjangkau (" + (e.message || e) + "). Coba lagi sebentar lagi.", "err");
+    log("Riset gagal: kedua mesin AI gratis tidak merespons (" + (e.message || e) + "). Coba lagi sebentar lagi.", "err");
     setTaskStatus("riset", "OPEN", "pill-open");
   }
   setStatus("● SIAP", "pill-open");
